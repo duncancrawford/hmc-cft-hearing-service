@@ -76,6 +76,9 @@ public class ApplicationParams {
     @Value("#{'${supportTools.role-whitelist}'.split(',')}")
     private List<String> authorisedSupportToolRoles;
 
+    @Value("${in-person-attendance.authorised-services}")
+    private List<String> inPersonAttendanceServices;
+
 
     public static String encode(final String stringToEncode) {
         try {

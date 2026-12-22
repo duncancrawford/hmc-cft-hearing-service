@@ -134,6 +134,12 @@ public class RestExceptionHandler extends ResponseEntityExceptionHandler {
         return toResponseEntity(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
+    @ExceptionHandler(ServiceNotAuthorisedException.class)
+    protected ResponseEntity<Object> handleServiceNotAuthorisedException(ServiceNotAuthorisedException ex) {
+        log.debug("ServiceNotAuthorisedException: {}", ex.getLocalizedMessage());
+        return toResponseEntity(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
     private ResponseEntity<Object> toResponseEntity(HttpStatus status, String... errors) {
         List<String> errorList = Arrays.stream(errors).filter(Objects::nonNull).collect(Collectors.toList());
         var apiError = new ApiError(status, errorList);

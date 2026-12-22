@@ -311,6 +311,8 @@ public final class ValidationError {
     public static final String CASE_REFERENCES_MANDATORY = "At least one case reference must be provided";
     public static final String INVALID_SERVICE_EXCEPTION_MESSAGE = "Failed to invoke ‘getHearing’ "
         + "from service: %s for hearing id: %s";
+    public static final String SERVICE_NOT_AUTHORISED = "Service is not authorised to use this endpoint";
+    public static final String CASE_ACCESS_CHECK_FAILED = "Could not check access to the case";
     public static final String PUT_HEARING_ACTUALS_INVALID_STATUS = "002 invalid status for awaiting actuals "
         + "to be accepted %s";
     public static final String NO_PREVIOUS_HEARING_ACTUALS_RECORDED = "003 no previous hearing actuals recorded";
