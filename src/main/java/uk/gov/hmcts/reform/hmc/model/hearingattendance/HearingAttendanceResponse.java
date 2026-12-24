@@ -1,4 +1,4 @@
-package uk.gov.hmcts.reform.hmc.model.inpersonattendance;
+package uk.gov.hmcts.reform.hmc.model.hearingattendance;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -9,7 +9,7 @@ import java.util.List;
 
 @Data
 @NoArgsConstructor
-public class InPersonAttendanceResponse {
+public class HearingAttendanceResponse {
 
     @NotNull
     private String caseRef;
@@ -19,6 +19,6 @@ public class InPersonAttendanceResponse {
     private boolean withheld;
 
     @NotNull
-    private List<InPersonHearing> caseHearings;
+    private List<AttendanceHearing> caseHearings;
 
 }

@@ -1,4 +1,4 @@
-package uk.gov.hmcts.reform.hmc.model.inpersonattendance;
+package uk.gov.hmcts.reform.hmc.model.hearingattendance;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -13,8 +13,8 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
-@Schema(description = "Days and people only where someone is due in person today or later")
-public class InPersonHearing {
+@Schema(description = "Days and people only where someone asked for is due today or later")
+public class AttendanceHearing {
 
     @JsonProperty("hearingID")
     @NotNull
@@ -23,7 +23,7 @@ public class InPersonHearing {
     @NotNull
     private String hmcStatus;
 
-    @Schema(description = "False when HMC can't tell everyone who is due in person, so an absence means nothing")
+    @Schema(description = "False when HMC can't tell everyone asked for who is due, so an absence means nothing")
     @NotNull
     private boolean attendanceKnown;
 
@@ -31,8 +31,8 @@ public class InPersonHearing {
 
     private String caseDeepLink;
 
-    private List<InPersonHearingDay> hearingDaySchedule = new ArrayList<>();
+    private List<AttendanceHearingDay> hearingDaySchedule = new ArrayList<>();
 
-    private List<InPersonParty> partyDetails = new ArrayList<>();
+    private List<AttendanceParty> partyDetails = new ArrayList<>();
 
 }

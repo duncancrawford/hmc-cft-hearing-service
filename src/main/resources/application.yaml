@@ -188,9 +188,9 @@ supportTools:
   service-whitelist: ${SUPPORT_TOOLS_AUTHORISED_SERVICES:hmc-admin-ui}
   role-whitelist:  ${SUPPORT_TOOLS_AUTHORISED_ROLES:hmc_tech_admin}
 
-in-person-attendance:
+hearing-attendance:
   # Empty means nobody. A service also needs to be in idam.s2s-authorised.services.
-  authorised-services: ${IN_PERSON_ATTENDANCE_AUTHORISED_SERVICES:}
+  authorised-services: ${HEARING_ATTENDANCE_AUTHORISED_SERVICES:}
 
 headerBased:
   allowed-override-hostpatterns: ${OVERRIDE_HOSTS:^https://[a-z0-9-]+-pr-\d+\.(preview|aat|demo)\.platform\.hmcts\.net(?::\d{1,5})?(?:/.*)?$}

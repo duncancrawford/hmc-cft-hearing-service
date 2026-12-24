@@ -22,10 +22,10 @@ import uk.gov.hmcts.reform.hmc.data.SecurityUtils;
 import uk.gov.hmcts.reform.hmc.exceptions.CaseCouldNotBeFoundException;
 import uk.gov.hmcts.reform.hmc.exceptions.ServiceException;
 import uk.gov.hmcts.reform.hmc.exceptions.ServiceNotAuthorisedException;
-import uk.gov.hmcts.reform.hmc.helper.InPersonAttendanceMapper;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonAttendanceResponse;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonHearing;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonParty;
+import uk.gov.hmcts.reform.hmc.helper.HearingAttendanceMapper;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.AttendanceHearing;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.AttendanceParty;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.HearingAttendanceResponse;
 import uk.gov.hmcts.reform.hmc.repository.CaseHearingRequestRepository;
 import uk.gov.hmcts.reform.hmc.repository.DataStoreRepository;
 
@@ -47,7 +47,7 @@ import static uk.gov.hmcts.reform.hmc.exceptions.ValidationError.CASE_NOT_FOUND;
 import static uk.gov.hmcts.reform.hmc.exceptions.ValidationError.SERVICE_NOT_AUTHORISED;
 
 @ExtendWith(MockitoExtension.class)
-class InPersonAttendanceServiceTest {
+class HearingAttendanceServiceTest {
 
     private static final String CASE_REF = "9999000000000012";
     private static final String TOKEN = "token";
@@ -55,7 +55,7 @@ class InPersonAttendanceServiceTest {
     @Mock
     private CaseHearingRequestRepository caseHearingRequestRepository;
     @Mock
-    private InPersonAttendanceMapper inPersonAttendanceMapper;
+    private HearingAttendanceMapper hearingAttendanceMapper;
     @Mock
     private DataStoreRepository dataStoreRepository;
     @Mock
@@ -63,17 +63,17 @@ class InPersonAttendanceServiceTest {
     @Mock
     private ApplicationParams applicationParams;
 
-    private final Logger logger = (Logger) LoggerFactory.getLogger(InPersonAttendanceServiceImpl.class);
+    private final Logger logger = (Logger) LoggerFactory.getLogger(HearingAttendanceServiceImpl.class);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
-    private InPersonAttendanceService service;
+    private HearingAttendanceService service;
 
     @BeforeEach
     void setUp() {
         logs.start();
         logger.addAppender(logs);
-        service = new InPersonAttendanceServiceImpl(caseHearingRequestRepository, inPersonAttendanceMapper,
+        service = new HearingAttendanceServiceImpl(caseHearingRequestRepository, hearingAttendanceMapper,
                                                     dataStoreRepository, securityUtils, applicationParams);
-        given(applicationParams.getInPersonAttendanceServices()).willReturn(List.of("reader_service"));
+        given(applicationParams.getHearingAttendanceServices()).willReturn(List.of("reader_service"));
     }
 
     @AfterEach
@@ -83,22 +83,23 @@ class InPersonAttendanceServiceTest {
 
     @Test
     void shouldLogOneLineWithTheServiceAndCountsOnly() {
-        InPersonParty party = new InPersonParty();
+        AttendanceParty party = new AttendanceParty();
         party.setFirstName("Ada");
-        InPersonHearing withPerson = new InPersonHearing();
+        AttendanceHearing withPerson = new AttendanceHearing();
         withPerson.setPartyDetails(List.of(party));
-        InPersonAttendanceResponse response = new InPersonAttendanceResponse();
-        response.setCaseHearings(List.of(withPerson, new InPersonHearing()));
+        HearingAttendanceResponse response = new HearingAttendanceResponse();
+        response.setCaseHearings(List.of(withPerson, new AttendanceHearing()));
         given(securityUtils.getServiceNameFromS2SToken(TOKEN)).willReturn("reader_service");
         given(dataStoreRepository.findCaseByCaseIdUsingExternalApi(CASE_REF))
             .willReturn(DataStoreCaseDetails.builder().id(CASE_REF).build());
         given(caseHearingRequestRepository.getHearingDetails(CASE_REF)).willReturn(List.of());
-        given(inPersonAttendanceMapper.toInPersonAttendanceResponse(CASE_REF, List.of())).willReturn(response);
+        given(hearingAttendanceMapper.toHearingAttendanceResponse(CASE_REF, List.of(), true)).willReturn(response);
 
-        assertEquals(response, service.getInPersonAttendance(CASE_REF, TOKEN));
+        assertEquals(response, service.getHearingAttendance(CASE_REF, true, TOKEN));
 
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-            "In person attendance read by service: reader_service; hearings: 2; parties: 1; withheld: false");
+            "Hearing attendance read by service: reader_service; in person only: true; hearings: 2; "
+                + "parties: 1; withheld: false");
     }
 
     @ParameterizedTest
@@ -107,14 +108,15 @@ class InPersonAttendanceServiceTest {
         given(securityUtils.getServiceNameFromS2SToken(TOKEN)).willReturn("reader_service");
         given(dataStoreRepository.findCaseByCaseIdUsingExternalApi(CASE_REF)).willThrow(refusal);
 
-        InPersonAttendanceResponse response = service.getInPersonAttendance(CASE_REF, TOKEN);
+        HearingAttendanceResponse response = service.getHearingAttendance(CASE_REF, true, TOKEN);
 
         assertEquals(CASE_REF, response.getCaseRef());
         assertTrue(response.isWithheld());
         assertThat(response.getCaseHearings()).isEmpty();
-        verifyNoInteractions(caseHearingRequestRepository, inPersonAttendanceMapper);
+        verifyNoInteractions(caseHearingRequestRepository, hearingAttendanceMapper);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-            "In person attendance read by service: reader_service; hearings: 0; parties: 0; withheld: true");
+            "Hearing attendance read by service: reader_service; in person only: true; hearings: 0; "
+                + "parties: 0; withheld: true");
     }
 
     private static Stream<RuntimeException> refusals() {
@@ -127,12 +129,12 @@ class InPersonAttendanceServiceTest {
         given(dataStoreRepository.findCaseByCaseIdUsingExternalApi(CASE_REF)).willThrow(feignFailure(500));
 
         Exception exception = assertThrows(ServiceException.class,
-                                           () -> service.getInPersonAttendance(CASE_REF, TOKEN));
+                                           () -> service.getHearingAttendance(CASE_REF, true, TOKEN));
 
         assertEquals(CASE_ACCESS_CHECK_FAILED, exception.getMessage());
-        verifyNoInteractions(caseHearingRequestRepository, inPersonAttendanceMapper);
+        verifyNoInteractions(caseHearingRequestRepository, hearingAttendanceMapper);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-            "In person attendance read failed for service: reader_service; CCD status 500");
+            "Hearing attendance read failed for service: reader_service; CCD status 500");
         assertNull(logs.list.get(0).getThrowableProxy());
     }
 
@@ -143,12 +145,12 @@ class InPersonAttendanceServiceTest {
         given(securityUtils.getS2SToken()).willThrow(feignFailure(tokenStatus));
 
         Exception exception = assertThrows(ServiceException.class,
-                                           () -> service.getInPersonAttendance(CASE_REF, TOKEN));
+                                           () -> service.getHearingAttendance(CASE_REF, true, TOKEN));
 
         assertEquals(CASE_ACCESS_CHECK_FAILED, exception.getMessage());
-        verifyNoInteractions(dataStoreRepository, caseHearingRequestRepository, inPersonAttendanceMapper);
+        verifyNoInteractions(dataStoreRepository, caseHearingRequestRepository, hearingAttendanceMapper);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-            "In person attendance read failed for service: reader_service; service token status " + tokenStatus);
+            "Hearing attendance read failed for service: reader_service; service token status " + tokenStatus);
     }
 
     @ParameterizedTest
@@ -157,11 +159,11 @@ class InPersonAttendanceServiceTest {
         given(securityUtils.getServiceNameFromS2SToken(TOKEN)).willReturn("reader_service");
         given(dataStoreRepository.findCaseByCaseIdUsingExternalApi(CASE_REF)).willReturn(reply);
 
-        assertThrows(ServiceException.class, () -> service.getInPersonAttendance(CASE_REF, TOKEN));
+        assertThrows(ServiceException.class, () -> service.getHearingAttendance(CASE_REF, true, TOKEN));
 
-        verifyNoInteractions(caseHearingRequestRepository, inPersonAttendanceMapper);
+        verifyNoInteractions(caseHearingRequestRepository, hearingAttendanceMapper);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-            "In person attendance read failed for service: reader_service; CCD reply without the case");
+            "Hearing attendance read failed for service: reader_service; CCD reply without the case");
     }
 
     private static Stream<DataStoreCaseDetails> repliesWithoutTheCase() {
@@ -175,7 +177,7 @@ class InPersonAttendanceServiceTest {
         given(securityUtils.getServiceNameFromS2SToken(TOKEN)).willReturn("reader_service");
         given(dataStoreRepository.findCaseByCaseIdUsingExternalApi(CASE_REF)).willThrow(feignFailure(403));
 
-        assertTrue(service.getInPersonAttendance(CASE_REF, TOKEN).isWithheld());
+        assertTrue(service.getHearingAttendance(CASE_REF, true, TOKEN).isWithheld());
 
         verifyNoInteractions(caseHearingRequestRepository);
     }
@@ -185,12 +187,12 @@ class InPersonAttendanceServiceTest {
         given(securityUtils.getServiceNameFromS2SToken(TOKEN)).willReturn("other_service");
 
         Exception exception = assertThrows(ServiceNotAuthorisedException.class,
-                                           () -> service.getInPersonAttendance(CASE_REF, TOKEN));
+                                           () -> service.getHearingAttendance(CASE_REF, true, TOKEN));
 
         assertEquals(SERVICE_NOT_AUTHORISED, exception.getMessage());
-        verifyNoInteractions(dataStoreRepository, caseHearingRequestRepository, inPersonAttendanceMapper);
+        verifyNoInteractions(dataStoreRepository, caseHearingRequestRepository, hearingAttendanceMapper);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
-            .containsExactly("In person attendance read refused for service: other_service");
+            .containsExactly("Hearing attendance read refused for service: other_service");
     }
 
     private static FeignException feignFailure(int status) {

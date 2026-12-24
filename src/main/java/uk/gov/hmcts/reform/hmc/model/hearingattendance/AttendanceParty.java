@@ -1,4 +1,4 @@
-package uk.gov.hmcts.reform.hmc.model.inpersonattendance;
+package uk.gov.hmcts.reform.hmc.model.hearingattendance;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
-public class InPersonParty {
+public class AttendanceParty {
 
     @JsonProperty("partyID")
     @NotNull

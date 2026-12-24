@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.contract.wiremock.AutoConfigureWireMock;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.json.JsonCompareMode;
@@ -46,6 +47,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -61,18 +63,18 @@ import static uk.gov.hmcts.reform.hmc.utils.KeyGenerator.getRsaJwk;
 
 @SpringBootTest(properties = {
     "idam.s2s-authorised.services=xui_webapp,reader_service",
-    "in-person-attendance.authorised-services=reader_service,not_on_general_list",
+    "hearing-attendance.authorised-services=reader_service,not_on_general_list",
     "spring.cloud.openfeign.client.config.data-store-api.connect-timeout=1000",
     "spring.cloud.openfeign.client.config.data-store-api.read-timeout=1000"
 })
 @AutoConfigureMockMvc
 @AutoConfigureWireMock(port = 0, stubs = "classpath:/wiremock-stubs")
 @ActiveProfiles("itest")
-@Sql(scripts = {"classpath:sql/delete-hearing-tables.sql", "classpath:sql/insert-in-person-attendance.sql"})
-class InPersonAttendanceControllerIT {
+@Sql(scripts = {"classpath:sql/delete-hearing-tables.sql", "classpath:sql/insert-hearing-attendance.sql"})
+class HearingAttendanceControllerIT {
     // Note: Class cannot inherit from BaseTest as security filters need to be enabled for tests
 
-    private static final String URL = "/inPersonAttendance/";
+    private static final String URL = "/hearingAttendance/";
     private static final String CASE_REF = "9999000000000012";
     private static final String FLAGGED_CASE_REF = "9999000000000020";
     private static final String NO_HEARINGS_CASE_REF = "9999000000000038";
@@ -87,6 +89,9 @@ class InPersonAttendanceControllerIT {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -159,6 +164,40 @@ class InPersonAttendanceControllerIT {
             .andExpect(status().isOk())
             .andExpect(content().json(expected, JsonCompareMode.STRICT))
             .andExpect(content().string(not(containsString("HIDDEN"))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "?inPersonOnly=false"})
+    void shouldGiveEveryoneAndHowTheyAttendUnlessAskedForInPersonOnly(String query) throws Exception {
+        read(CASE_REF, LISTED_SERVICE, query)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.caseHearings[1].hearingDaySchedule[0].attendees[0].partyID").value("P4"))
+            .andExpect(jsonPath("$.caseHearings[1].hearingDaySchedule[0].attendees[0].hearingSubChannel")
+                           .value("VIDCVP"))
+            .andExpect(jsonPath("$.caseHearings[1].partyDetails[0].partyID").value("P4"))
+            .andExpect(jsonPath("$.caseHearings[4].hearingDaySchedule.length()").value(3))
+            .andExpect(jsonPath("$.caseHearings[4].hearingDaySchedule[0].attendees[*].partyID")
+                           .value(contains("ORG1", "P1", "P2", "P3")))
+            .andExpect(jsonPath("$.caseHearings[4].hearingDaySchedule[0].attendees[*].hearingSubChannel")
+                           .value(contains("INTER", "INTER", "VIDCVP", "INTER")))
+            .andExpect(content().string(not(containsString("HIDDEN-ra"))))
+            .andExpect(content().string(not(containsString("HIDDEN@example.test"))));
+    }
+
+    @Test
+    void shouldGiveANullTypeWhenNothingSaysHowSomeoneAttends() throws Exception {
+        jdbcTemplate.update("update hearing_attendee_details set party_sub_channel_type = null where id = 9009");
+        jdbcTemplate.update("insert into hearing_channels (hearing_channels_id, hearing_channel_type, case_hearing_id)"
+                                + " values (9100, 'TEL', 9004)");
+
+        read(CASE_REF, LISTED_SERVICE, "")
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("{\"hearingSubChannel\":null,\"partyID\":\"P4\"}")));
+    }
+
+    @Test
+    void shouldReturn400ForAnInPersonOnlyThatIsNotTrueOrFalse() throws Exception {
+        read(CASE_REF, LISTED_SERVICE, "?inPersonOnly=maybe").andExpect(status().isBadRequest());
     }
 
     @ParameterizedTest
@@ -331,7 +370,7 @@ class InPersonAttendanceControllerIT {
                 }
             }
         }
-        assertThat(checked).hasSizeGreaterThan(10).contains("GET /inPersonAttendance/{ccdCaseRef}");
+        assertThat(checked).hasSizeGreaterThan(10).contains("GET /hearingAttendance/{ccdCaseRef}");
         assertThat(notRefused).isEmpty();
     }
 
@@ -355,7 +394,11 @@ class InPersonAttendanceControllerIT {
     }
 
     private ResultActions read(String caseRef, String service) throws Exception {
-        return mockMvc.perform(get(URL + caseRef)
+        return read(caseRef, service, "?inPersonOnly=true");
+    }
+
+    private ResultActions read(String caseRef, String service, String query) throws Exception {
+        return mockMvc.perform(get(URL + caseRef + query)
                                    .header(SERVICE_AUTHORIZATION, serviceToken(service))
                                    .header(AUTHORIZATION, userToken()));
     }

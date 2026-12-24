@@ -11,10 +11,10 @@ import uk.gov.hmcts.reform.hmc.data.HearingResponseEntity;
 import uk.gov.hmcts.reform.hmc.data.IndividualDetailEntity;
 import uk.gov.hmcts.reform.hmc.model.Attendee;
 import uk.gov.hmcts.reform.hmc.model.PartyType;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonAttendanceResponse;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonHearing;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonHearingDay;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonParty;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.AttendanceHearing;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.AttendanceHearingDay;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.AttendanceParty;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.HearingAttendanceResponse;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -45,7 +45,7 @@ import static uk.gov.hmcts.reform.hmc.domain.model.enums.HearingStatus.COMPLETED
 import static uk.gov.hmcts.reform.hmc.domain.model.enums.HearingStatus.HEARING_REQUESTED;
 
 @Component
-public class InPersonAttendanceMapper {
+public class HearingAttendanceMapper {
 
     private static final String IN_PERSON_CHANNEL = "INTER";
     // Every other status counts, as leaving out someone who does attend is worse than listing someone who doesn't.
@@ -57,30 +57,32 @@ public class InPersonAttendanceMapper {
 
     private final Clock utcClock;
 
-    public InPersonAttendanceMapper(Clock utcClock) {
+    public HearingAttendanceMapper(Clock utcClock) {
         this.utcClock = utcClock;
     }
 
-    public InPersonAttendanceResponse toInPersonAttendanceResponse(String caseRef,
-                                                                   List<CaseHearingRequestEntity> entities) {
+    public HearingAttendanceResponse toHearingAttendanceResponse(String caseRef,
+                                                                 List<CaseHearingRequestEntity> entities,
+                                                                 boolean inPersonOnly) {
         Set<String> sharedNames = getSharedNames(entities);
 
-        InPersonAttendanceResponse response = new InPersonAttendanceResponse();
+        HearingAttendanceResponse response = new HearingAttendanceResponse();
         response.setCaseRef(caseRef);
         response.setCaseHearings(entities.stream()
-            .map(entity -> toHearing(entity, sharedNames))
-            .sorted(Comparator.comparing(InPersonHearing::getHearingId).reversed())
+            .map(entity -> toHearing(entity, sharedNames, inPersonOnly))
+            .sorted(Comparator.comparing(AttendanceHearing::getHearingId).reversed())
             .toList());
         return response;
     }
 
-    private InPersonHearing toHearing(CaseHearingRequestEntity entity, Set<String> sharedNames) {
+    private AttendanceHearing toHearing(CaseHearingRequestEntity entity, Set<String> sharedNames,
+                                        boolean inPersonOnly) {
         HearingEntity hearingEntity = entity.getHearing();
         Optional<HearingResponseEntity> response = hearingEntity.getLatestHearingResponse();
         List<HearingDayDetailsEntity> storedDays =
             nullToEmpty(response.map(HearingResponseEntity::getHearingDayDetails).orElse(null));
 
-        InPersonHearing hearing = new InPersonHearing();
+        AttendanceHearing hearing = new AttendanceHearing();
         hearing.setHearingId(hearingEntity.getId());
         // HMC's derived status fails when one of several days has no start.
         hearing.setHmcStatus(storedDays.stream().allMatch(this::hasStart)
@@ -91,17 +93,24 @@ public class InPersonAttendanceMapper {
         }
 
         Set<String> hearingChannels = getHearingChannels(hearingEntity, response);
-        List<HearingDayDetailsEntity> attendanceDays = getAttendanceDays(storedDays, hearingChannels);
+        Predicate<HearingAttendeeDetailsEntity> isAskedFor =
+            attendee -> !inPersonOnly || isInPerson(attendee, hearingChannels);
+        Predicate<HearingAttendeeDetailsEntity> mayBeAskedFor =
+            attendee -> !inPersonOnly || mayBeInPerson(attendee, hearingChannels);
+        // Someone should be on each list, unless only in person is asked for and the whole hearing is remote.
+        boolean mayListNobody =
+            inPersonOnly && !hearingChannels.isEmpty() && !hearingChannels.contains(IN_PERSON_CHANNEL);
+        List<HearingDayDetailsEntity> attendanceDays = getAttendanceDays(storedDays, mayBeAskedFor);
         List<HearingDayDetailsEntity> currentDays = getCurrentDays(attendanceDays);
-        List<InPersonHearingDay> days = currentDays.stream()
-            .map(day -> toHearingDay(day, hearingChannels))
+        List<AttendanceHearingDay> days = currentDays.stream()
+            .map(day -> toHearingDay(day, isAskedFor, hearingChannels))
             .filter(day -> !day.getAttendees().isEmpty())
             .toList();
-        List<InPersonParty> parties = getInPersonParties(entity, days, sharedNames);
+        List<AttendanceParty> parties = getParties(entity, days, sharedNames);
         hearing.setAttendanceKnown(areDaysKnown(hearingEntity.getStatus(), attendanceDays)
-            && currentDays.stream().allMatch(day -> areChannelsKnown(day, hearingChannels))
+            && currentDays.stream().allMatch(day -> isDayKnown(day, hearingChannels, mayListNobody))
             && !isAnyoneInPersonOnWholeHearingOnly(storedDays, hearingChannels)
-            && !hasPastStartAndNoEnd(attendanceDays, hearingChannels)
+            && !hasPastStartAndNoEnd(attendanceDays, mayBeAskedFor, mayListNobody)
             && isEveryoneNamed(days, parties));
         if (!days.isEmpty()) {
             hearing.setHmctsServiceCode(entity.getHmctsServiceCode());
@@ -115,7 +124,7 @@ public class InPersonAttendanceMapper {
     // HMC saves an entry for each session day, then one for the whole hearing. The daily ones say who is due when, so
     // the last only adds people on none of them, as HMC drops a second session's attendees from the daily entry.
     private List<HearingDayDetailsEntity> getAttendanceDays(List<HearingDayDetailsEntity> storedDays,
-                                                            Set<String> hearingChannels) {
+                                                            Predicate<HearingAttendeeDetailsEntity> mayBeAskedFor) {
         if (storedDays.size() < 2) {
             return storedDays;
         }
@@ -125,7 +134,7 @@ public class InPersonAttendanceMapper {
         List<HearingAttendeeDetailsEntity> addedAttendees =
             nullToEmpty(wholeHearing.getHearingAttendeeDetails()).stream()
                 .filter(attendee -> !dailyPartyIds.contains(attendee.getPartyId()))
-                .filter(attendee -> mayBeInPerson(attendee, hearingChannels))
+                .filter(mayBeAskedFor)
                 .toList();
         if (!addedAttendees.isEmpty()) {
             attendanceDays.add(copyWithAttendees(wholeHearing, addedAttendees));
@@ -184,20 +193,22 @@ public class InPersonAttendanceMapper {
     }
 
     // Nothing then says whether the entry is over.
-    private boolean hasPastStartAndNoEnd(List<HearingDayDetailsEntity> attendanceDays, Set<String> hearingChannels) {
+    private boolean hasPastStartAndNoEnd(List<HearingDayDetailsEntity> attendanceDays,
+                                         Predicate<HearingAttendeeDetailsEntity> mayBeAskedFor,
+                                         boolean mayListNobody) {
         LocalDate today = getToday();
         return attendanceDays.stream()
             .filter(day -> hasStart(day) && day.getEndDateTime() == null)
             .filter(day -> !isTodayOrLater(day.getStartDateTime(), today))
-            .flatMap(day -> nullToEmpty(day.getHearingAttendeeDetails()).stream())
-            .anyMatch(attendee -> mayBeInPerson(attendee, hearingChannels));
+            .map(day -> nullToEmpty(day.getHearingAttendeeDetails()))
+            .anyMatch(attendees -> attendees.isEmpty()
+                ? !mayListNobody : attendees.stream().anyMatch(mayBeAskedFor));
     }
 
-    private boolean areChannelsKnown(HearingDayDetailsEntity day, Set<String> hearingChannels) {
+    private boolean isDayKnown(HearingDayDetailsEntity day, Set<String> hearingChannels, boolean mayListNobody) {
         List<HearingAttendeeDetailsEntity> attendees = nullToEmpty(day.getHearingAttendeeDetails());
         if (attendees.isEmpty()) {
-            // Someone should be on the list, unless the whole hearing is remote.
-            return !hearingChannels.isEmpty() && !hearingChannels.contains(IN_PERSON_CHANNEL);
+            return mayListNobody;
         }
         return attendees.stream().allMatch(attendee -> isChannelKnown(attendee, hearingChannels));
     }
@@ -217,10 +228,10 @@ public class InPersonAttendanceMapper {
         return isInPerson(attendee, hearingChannels) || !isChannelKnown(attendee, hearingChannels);
     }
 
-    private boolean isEveryoneNamed(List<InPersonHearingDay> days, List<InPersonParty> parties) {
+    private boolean isEveryoneNamed(List<AttendanceHearingDay> days, List<AttendanceParty> parties) {
         Set<String> namedPartyIds = parties.stream()
             .filter(party -> !isAllBlank(party.getFirstName(), party.getLastName(), party.getOrganisationName()))
-            .map(InPersonParty::getPartyId)
+            .map(AttendanceParty::getPartyId)
             .collect(Collectors.toSet());
         return namedPartyIds.containsAll(getAttendeeIds(days));
     }
@@ -260,46 +271,58 @@ public class InPersonAttendanceMapper {
             && !utcDateTime.atOffset(ZoneOffset.UTC).atZoneSameInstant(UK).toLocalDate().isBefore(today);
     }
 
-    private InPersonHearingDay toHearingDay(HearingDayDetailsEntity entity, Set<String> hearingChannels) {
-        InPersonHearingDay day = new InPersonHearingDay();
+    private AttendanceHearingDay toHearingDay(HearingDayDetailsEntity entity,
+                                              Predicate<HearingAttendeeDetailsEntity> isAskedFor,
+                                              Set<String> hearingChannels) {
+        AttendanceHearingDay day = new AttendanceHearingDay();
         day.setHearingStartDateTime(entity.getStartDateTime());
         day.setHearingEndDateTime(entity.getEndDateTime());
         day.setHearingVenueId(entity.getVenueId());
         day.setAttendees(nullToEmpty(entity.getHearingAttendeeDetails()).stream()
-            .filter(attendee -> isInPerson(attendee, hearingChannels))
-            .map(this::toAttendee)
+            .filter(isAskedFor)
+            .map(attendee -> toAttendee(attendee, hearingChannels))
             .sorted(Comparator.comparing(Attendee::getPartyId, Comparator.nullsLast(Comparator.naturalOrder())))
             .toList());
         return day;
     }
 
-    private Attendee toAttendee(HearingAttendeeDetailsEntity entity) {
+    private Attendee toAttendee(HearingAttendeeDetailsEntity entity, Set<String> hearingChannels) {
         Attendee attendee = new Attendee();
         attendee.setPartyId(entity.getPartyId());
-        // Always the resolved channel, so a caller never needs the hearing's channels.
-        attendee.setHearingSubChannel(IN_PERSON_CHANNEL);
+        attendee.setHearingSubChannel(getAttendanceType(entity, hearingChannels));
         return attendee;
     }
 
-    private List<InPersonParty> getInPersonParties(CaseHearingRequestEntity entity, List<InPersonHearingDay> days,
-                                                   Set<String> sharedNames) {
+    // Worked out here, so a caller never needs the hearing's channels. Null when nothing says which one it is.
+    private String getAttendanceType(HearingAttendeeDetailsEntity attendee, Set<String> hearingChannels) {
+        if (isInPerson(attendee, hearingChannels)) {
+            return IN_PERSON_CHANNEL;
+        }
+        if (!isBlank(attendee.getPartySubChannelType())) {
+            return normaliseChannel(attendee.getPartySubChannelType());
+        }
+        return hearingChannels.size() == 1 ? hearingChannels.iterator().next() : null;
+    }
+
+    private List<AttendanceParty> getParties(CaseHearingRequestEntity entity, List<AttendanceHearingDay> days,
+                                             Set<String> sharedNames) {
         Set<String> partyIds = getAttendeeIds(days);
         return nullToEmpty(entity.getHearingParties()).stream()
             .filter(party -> partyIds.contains(party.getPartyReference()))
             .map(party -> toParty(party, sharedNames))
-            .sorted(Comparator.comparing(InPersonParty::getPartyId))
+            .sorted(Comparator.comparing(AttendanceParty::getPartyId))
             .toList();
     }
 
-    private Set<String> getAttendeeIds(List<InPersonHearingDay> days) {
+    private Set<String> getAttendeeIds(List<AttendanceHearingDay> days) {
         return days.stream()
             .flatMap(day -> day.getAttendees().stream())
             .map(Attendee::getPartyId)
             .collect(Collectors.toSet());
     }
 
-    private InPersonParty toParty(HearingPartyEntity entity, Set<String> sharedNames) {
-        InPersonParty party = new InPersonParty();
+    private AttendanceParty toParty(HearingPartyEntity entity, Set<String> sharedNames) {
+        AttendanceParty party = new AttendanceParty();
         party.setPartyId(entity.getPartyReference());
         party.setPartyType(entity.getPartyType().getLabel());
         party.setPartyRole(entity.getPartyRoleType());

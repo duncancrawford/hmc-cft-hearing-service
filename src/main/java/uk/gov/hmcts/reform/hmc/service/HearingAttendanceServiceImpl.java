@@ -10,8 +10,8 @@ import uk.gov.hmcts.reform.hmc.data.SecurityUtils;
 import uk.gov.hmcts.reform.hmc.exceptions.CaseCouldNotBeFoundException;
 import uk.gov.hmcts.reform.hmc.exceptions.ServiceException;
 import uk.gov.hmcts.reform.hmc.exceptions.ServiceNotAuthorisedException;
-import uk.gov.hmcts.reform.hmc.helper.InPersonAttendanceMapper;
-import uk.gov.hmcts.reform.hmc.model.inpersonattendance.InPersonAttendanceResponse;
+import uk.gov.hmcts.reform.hmc.helper.HearingAttendanceMapper;
+import uk.gov.hmcts.reform.hmc.model.hearingattendance.HearingAttendanceResponse;
 import uk.gov.hmcts.reform.hmc.repository.CaseHearingRequestRepository;
 import uk.gov.hmcts.reform.hmc.repository.DataStoreRepository;
 
@@ -22,41 +22,42 @@ import static uk.gov.hmcts.reform.hmc.exceptions.ValidationError.SERVICE_NOT_AUT
 
 @Service
 @Slf4j
-public class InPersonAttendanceServiceImpl implements InPersonAttendanceService {
+public class HearingAttendanceServiceImpl implements HearingAttendanceService {
 
     private final CaseHearingRequestRepository caseHearingRequestRepository;
-    private final InPersonAttendanceMapper inPersonAttendanceMapper;
+    private final HearingAttendanceMapper hearingAttendanceMapper;
     private final DataStoreRepository dataStoreRepository;
     private final SecurityUtils securityUtils;
     private final ApplicationParams applicationParams;
 
-    public InPersonAttendanceServiceImpl(CaseHearingRequestRepository caseHearingRequestRepository,
-                                         InPersonAttendanceMapper inPersonAttendanceMapper,
+    public HearingAttendanceServiceImpl(CaseHearingRequestRepository caseHearingRequestRepository,
+                                         HearingAttendanceMapper hearingAttendanceMapper,
                                          @Qualifier("defaultDataStoreRepository")
                                              DataStoreRepository dataStoreRepository,
                                          SecurityUtils securityUtils,
                                          ApplicationParams applicationParams) {
         this.caseHearingRequestRepository = caseHearingRequestRepository;
-        this.inPersonAttendanceMapper = inPersonAttendanceMapper;
+        this.hearingAttendanceMapper = hearingAttendanceMapper;
         this.dataStoreRepository = dataStoreRepository;
         this.securityUtils = securityUtils;
         this.applicationParams = applicationParams;
     }
 
     @Override
-    public InPersonAttendanceResponse getInPersonAttendance(String caseRef, String clientS2SToken) {
+    public HearingAttendanceResponse getHearingAttendance(String caseRef, boolean inPersonOnly, String clientS2SToken) {
         String serviceName = securityUtils.getServiceNameFromS2SToken(clientS2SToken);
-        if (!applicationParams.getInPersonAttendanceServices().contains(serviceName)) {
-            log.warn("In person attendance read refused for service: {}", serviceName);
+        if (!applicationParams.getHearingAttendanceServices().contains(serviceName)) {
+            log.warn("Hearing attendance read refused for service: {}", serviceName);
             throw new ServiceNotAuthorisedException(SERVICE_NOT_AUTHORISED);
         }
 
-        InPersonAttendanceResponse response = canUserSeeCase(caseRef, serviceName)
-            ? inPersonAttendanceMapper.toInPersonAttendanceResponse(
-                caseRef, caseHearingRequestRepository.getHearingDetails(caseRef))
+        HearingAttendanceResponse response = canUserSeeCase(caseRef, serviceName)
+            ? hearingAttendanceMapper.toHearingAttendanceResponse(
+                caseRef, caseHearingRequestRepository.getHearingDetails(caseRef), inPersonOnly)
             : withheld(caseRef);
-        log.info("In person attendance read by service: {}; hearings: {}; parties: {}; withheld: {}",
-                 serviceName, response.getCaseHearings().size(), countParties(response), response.isWithheld());
+        log.info("Hearing attendance read by service: {}; in person only: {}; hearings: {}; parties: {}; "
+                     + "withheld: {}", serviceName, inPersonOnly, response.getCaseHearings().size(),
+                 countParties(response), response.isWithheld());
         return response;
     }
 
@@ -83,19 +84,19 @@ public class InPersonAttendanceServiceImpl implements InPersonAttendanceService 
 
     // The Feign exception isn't passed on, as the shared handler logs and returns the reply in it.
     private ServiceException caseCheckFailed(String serviceName, String reason) {
-        log.error("In person attendance read failed for service: {}; {}", serviceName, reason);
+        log.error("Hearing attendance read failed for service: {}; {}", serviceName, reason);
         return new ServiceException(CASE_ACCESS_CHECK_FAILED);
     }
 
-    private InPersonAttendanceResponse withheld(String caseRef) {
-        InPersonAttendanceResponse response = new InPersonAttendanceResponse();
+    private HearingAttendanceResponse withheld(String caseRef) {
+        HearingAttendanceResponse response = new HearingAttendanceResponse();
         response.setCaseRef(caseRef);
         response.setWithheld(true);
         response.setCaseHearings(List.of());
         return response;
     }
 
-    private int countParties(InPersonAttendanceResponse response) {
+    private int countParties(HearingAttendanceResponse response) {
         return response.getCaseHearings().stream()
             .mapToInt(hearing -> hearing.getPartyDetails().size())
             .sum();

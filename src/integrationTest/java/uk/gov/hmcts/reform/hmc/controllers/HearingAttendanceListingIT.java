@@ -36,9 +36,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static uk.gov.hmcts.reform.hmc.data.SecurityUtils.SERVICE_AUTHORIZATION;
 
-@TestPropertySource(properties = "in-person-attendance.authorised-services=reader_service")
-@Sql(scripts = {"classpath:sql/delete-hearing-tables.sql", "classpath:sql/insert-in-person-attendance.sql"})
-class InPersonAttendanceListingIT extends BaseTest {
+@TestPropertySource(properties = "hearing-attendance.authorised-services=reader_service")
+@Sql(scripts = {"classpath:sql/delete-hearing-tables.sql", "classpath:sql/insert-hearing-attendance.sql"})
+class HearingAttendanceListingIT extends BaseTest {
     // Listings are saved by HMC's own code, as it adds an entry for the whole hearing to those for each day.
 
     private static final String CASE_REF = "9999000000000046";
@@ -202,7 +202,7 @@ class InPersonAttendanceListingIT extends BaseTest {
     }
 
     private void assertAnswer(boolean known, String... days) throws Exception {
-        String body = mockMvc.perform(get("/inPersonAttendance/" + CASE_REF)
+        String body = mockMvc.perform(get("/hearingAttendance/" + CASE_REF + "?inPersonOnly=true")
                                           .header(SERVICE_AUTHORIZATION, generateDummyS2SToken("reader_service")))
             .andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString();

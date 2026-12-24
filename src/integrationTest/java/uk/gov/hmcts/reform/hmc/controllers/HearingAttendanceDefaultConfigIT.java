@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static uk.gov.hmcts.reform.hmc.data.SecurityUtils.SERVICE_AUTHORIZATION;
 import static uk.gov.hmcts.reform.hmc.exceptions.ValidationError.SERVICE_NOT_AUTHORISED;
 
-class InPersonAttendanceDefaultConfigIT extends BaseTest {
+class HearingAttendanceDefaultConfigIT extends BaseTest {
 
     @Autowired
     private MockMvc mockMvc;
@@ -21,8 +21,8 @@ class InPersonAttendanceDefaultConfigIT extends BaseTest {
     @ParameterizedTest
     @ValueSource(strings = {"xui_webapp", "hmc_hmi_inbound_adapter", "sscs", "fis_hmc_api", "pcs_api", "prl-cos-api"})
     void shouldReturn403ForEveryServiceUntilOneIsAdded(String service) throws Exception {
-        assertThat(applicationParams.getInPersonAttendanceServices()).isEmpty();
-        mockMvc.perform(get("/inPersonAttendance/9999000000000012")
+        assertThat(applicationParams.getHearingAttendanceServices()).isEmpty();
+        mockMvc.perform(get("/hearingAttendance/9999000000000012")
                             .header(SERVICE_AUTHORIZATION, generateDummyS2SToken(service)))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.errors[0]").value(SERVICE_NOT_AUTHORISED));
